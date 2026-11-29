@@ -165,6 +165,16 @@ class TestConfig(unittest.TestCase):
             config.deep_agent_workspace_path, os.path.join(tempfile.gettempdir(), "manolo_bot", "workspace")
         )
 
+    def test_project_link_defaults(self):
+        self.set_telegram_env()
+        os.environ.pop("PROJECT_GITHUB_URL", None)
+        os.environ.pop("PROJECT_DOCS_URL", None)
+
+        config = Config(lazy=True)
+
+        self.assertEqual(config.project_github_url, "https://github.com/cccaballero/manolo_bot")
+        self.assertEqual(config.project_docs_url, "https://manolo-bot.readthedocs.io/")
+
 
 class TestSchedulerConfig(unittest.TestCase):
     SCHEDULER_ENV = [
