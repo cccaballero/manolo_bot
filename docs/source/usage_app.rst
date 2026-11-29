@@ -135,6 +135,7 @@ Agent and Tools
 * `AGENT_MODE`: (Deprecated) Old boolean switch for agent mode. Use `AI_MODE` instead. When `AI_MODE` is not set, `AGENT_MODE=True` selects `agent`.
 * `USE_TOOLS`: Set to `True` to allow the bot to use tools. In non-agent mode, it uses tools in a more direct, single-step way.
 * `AGENT_INSTRUCTIONS`: Custom rules that guide how the agent should reason and prioritize its actions when in an agent mode.
+* `AGENT_HISTORY_POLICY`: Which messages from the agent's tool loop are persisted to chat history (`final-only`, default; `full-trace` also stores intermediate tool calls and results). Applies to `agent` and `deep_agent` modes; `full-trace` costs more tokens.
 * `DEEP_AGENT_WORKSPACE_PATH`: Directory used as the virtual filesystem root for the `deep_agent` mode (only used by the `local_fs` backend). Defaults to a system temporary directory (e.g. ``/tmp/manolo_bot/workspace``). Separate from `DOCUMENT_STORAGE_PATH`, which handles temporarily uploaded documents.
 
   .. warning::
@@ -277,7 +278,7 @@ Model Context Protocol (MCP)
 * `ENABLE_MCP`: Set to `True` to enable.
 * `MCP_SERVERS_CONFIG`: A JSON string defining your MCP servers.
 
-**Example Config:**
+**Streamable HTTP server:**
 
 .. code-block:: json
 
@@ -287,6 +288,36 @@ Model Context Protocol (MCP)
        "transport": "streamable_http"
      }
    }
+
+**stdio server:**
+
+.. code-block:: json
+
+   {
+     "math": {
+       "command": "python",
+       "args": ["/path/to/math_server.py"],
+       "transport": "stdio"
+     }
+   }
+
+**Multiple servers:**
+
+.. code-block:: json
+
+   {
+     "math": {
+       "command": "python",
+       "args": ["/path/to/math_server.py"],
+       "transport": "stdio"
+     },
+     "weather": {
+       "url": "http://localhost:8000/mcp/",
+       "transport": "streamable_http"
+     }
+   }
+
+MCP tools are loaded alongside custom tools. If a tool name conflicts, the MCP tool wins and a warning is logged. MCP initialization failures degrade gracefully: the bot keeps running without MCP. MCP is only loaded when both `ENABLE_MCP=True` and a valid `MCP_SERVERS_CONFIG` are provided.
 
 Interaction and Behavior
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -331,4 +362,4 @@ For production deployment, using Docker Compose (V2) is recommended:
 
 If you encounter a ``KeyError: 'ContainerConfig'`` when using the older ``docker-compose`` tool, please upgrade to Docker Compose V2.
 
-This will start both the bot and a Redis instance for persistent storage.
+This starts the bot with the configuration from your ``.env`` file. For persistent history, configure an external Redis instance and set ``STORAGE_TYPE=redis`` plus ``REDIS_URL``.

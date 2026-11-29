@@ -24,7 +24,7 @@ Install dependencies using `uv`:
 
 .. code-block:: shell
 
-   uv sync
+   uv sync --no-dev
 
 Or using `pip`:
 
@@ -46,3 +46,17 @@ To build the documentation:
 .. code-block:: shell
 
    uv run sphinx-build -b html docs/source docs/_build/html
+
+Running tests
+~~~~~~~~~~~~~
+
+.. code-block:: shell
+
+   uv run python -m unittest discover tests
+
+Pre-commit hooks
+~~~~~~~~~~~~~~~~
+
+.. code-block:: shell
+
+   pre-commit install
