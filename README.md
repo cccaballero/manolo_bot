@@ -1,16 +1,78 @@
-# manolo-bot: AI-powered Telegram Chat Bot and Library
+# Manolo Bot
 
-[![Documentation Status](https://readthedocs.org/projects/manolo-bot/badge/?version=latest)](https://manolo-bot.readthedocs.io/en/latest/?badge=latest)
+**Your own AI agent in Telegram — with tools, memory, and MCP.**
 
-`manolo-bot` is an AI-powered Telegram Chat Bot and Library built with Python, leveraging modern LLM frameworks and the
-Model Context Protocol (MCP).
-It is designed to be both a standalone application and a reusable library for building your own AI-powered bots.
+[![PyPI](https://img.shields.io/pypi/v/manolo-bot.svg)](https://pypi.org/project/manolo-bot/) [![PyPI downloads](https://img.shields.io/pypi/dm/manolo-bot.svg)](https://pypi.org/project/manolo-bot/) [![Python versions](https://img.shields.io/pypi/pyversions/manolo-bot.svg)](https://pypi.org/project/manolo-bot/) [![License: MIT](https://img.shields.io/github/license/cccaballero/manolo_bot.svg)](https://github.com/cccaballero/manolo_bot/blob/master/LICENSE) [![Documentation](https://readthedocs.org/projects/manolo-bot/badge/?version=latest)](https://manolo-bot.readthedocs.io/en/latest/) [![GitHub stars](https://img.shields.io/github/stars/cccaballero/manolo_bot?style=social)](https://github.com/cccaballero/manolo_bot)
+
+`manolo-bot` is a self-hosted AI agent for Telegram and a reusable Python library. It reasons with an LLM, uses tools,
+reads your documents with RAG, keeps long-term memory, and can run scheduled actions — with OpenAI, Gemini, or local
+models via Ollama or LM Studio.
+
+## Why Manolo?
+
+- **Agentic, not just chat** — multi-step tool use for search, documents, MCP, and web content.
+- **Bring your own model** — OpenAI, Google Gemini, Ollama, or any OpenAI-compatible endpoint.
+- **Your data stays yours** — self-host it, use local models, and keep conversations on your infrastructure.
+- **Telegram-native** — private chats, groups, documents, images, voice notes, and scheduled actions.
+- **Library-first** — import `LLMAgent` or `LLMDeepAgent` and build your own assistant.
+
+## Quick start
+
+### 1. Create a Telegram bot
+
+Talk to [@BotFather](https://t.me/BotFather), create a bot, and copy its token.
+
+### 2. Run it from PyPI
+
+```shell
+pip install manolo-bot
+```
+
+Create a `.env` file:
+
+```dotenv
+TELEGRAM_BOT_NAME=Manolo
+TELEGRAM_BOT_USERNAME=your_bot_username
+TELEGRAM_BOT_TOKEN=your_bot_token
+GOOGLE_API_KEY=your_google_api_key
+```
+
+Then start the bot:
+
+```shell
+manolo-bot
+```
+
+### 3. Or run it with Docker
+
+```shell
+git clone https://github.com/cccaballero/manolo_bot.git
+cd manolo_bot
+cp env.example .env
+# edit .env
+docker compose up -d
+```
+
+See [DOCKER.md](DOCKER.md) for details.
+
+## Features
+
+| Feature | What it does |
+|---|---|
+| **Agent modes** | `agent` (default), `deep_agent` (planning, skills, virtual filesystem, memory), and `llm` (simple) |
+| **MCP** | Connect external tools and data sources through the Model Context Protocol |
+| **RAG** | Index local documents and let the agent search them with `rag_search` |
+| **Memory** | Per-chat long-term memory in `deep_agent` mode |
+| **Scheduling** | Ask the agent to run a prompt later or on a cron schedule |
+| **Multimodal** | Images, voice notes, and documents (when enabled) |
+| **Providers** | OpenAI, Gemini, Ollama, LM Studio, and OpenAI-compatible APIs |
 
 ## Documentation
 
-Full documentation is available at [https://manolo-bot.readthedocs.io/](https://manolo-bot.readthedocs.io/)
+Full documentation, configuration reference, and library examples are at
+[manolo-bot.readthedocs.io](https://manolo-bot.readthedocs.io/).
 
-## Installation
+## Installation reference
 
 ### From PyPI (Recommended)
 
@@ -60,6 +122,14 @@ The `OPENAI_API_BASE_URL` will look for an OpenAI API like, as the LM Studio API
 history in storage.
 
 `USER_ID`: Your Telegram User ID (default: `0`). Used for internal tracking and metadata.
+
+#### Project links
+
+`PROJECT_GITHUB_URL`: GitHub repository shown by `/start` and `/help` (default:
+`https://github.com/cccaballero/manolo_bot`). Set it to an empty value to hide the GitHub button.
+
+`PROJECT_DOCS_URL`: Documentation URL shown by `/start` and `/help` (default:
+`https://manolo-bot.readthedocs.io/`). Set it to an empty value to hide the documentation button.
 
 #### Selecting OpenAI Model.
 
@@ -490,6 +560,8 @@ names to their configurations.
 
 The bot supports the following commands:
 
+- `/start` - Shows the welcome message and project links. Runs without calling the LLM.
+- `/help` - Shows the command reference and project links. Runs without calling the LLM.
 - `/flushcontext` - Clears the conversation context for the current chat. In group chats, only admins can use this
   command. The bot will respond with a confirmation message in the configured language.
 - `/flushmemory` - Resets this chat's durable long-term memory (`AGENTS.md`, `deep_agent` mode only) to its initial
@@ -840,6 +912,14 @@ the [Full Documentation](https://manolo-bot.readthedocs.io/).
 
 If you'd like to contribute to this project, feel free to submit a pull request. We're always open to new ideas or
 improvements to the code.
+
+## Support the project
+
+If Manolo Bot is useful to you, please give it a ⭐ on GitHub — it helps other people discover the project.
+
+[⭐ Star on GitHub](https://github.com/cccaballero/manolo_bot) ·
+[🐛 Report an issue](https://github.com/cccaballero/manolo_bot/issues) ·
+[🤝 Contribute](https://github.com/cccaballero/manolo_bot/blob/master/README.md#contributing)
 
 ## License
 
