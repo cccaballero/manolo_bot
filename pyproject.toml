@@ -1,6 +1,6 @@
 [project]
 name = "manolo-bot"
-version = "0.6.0"
+version = "0.6.1"
 description = "Self-hosted AI agent and Python library for Telegram with tools, memory, and MCP"
 authors = [{ name = "Carlos Cesar Caballero Díaz", email = "ccesarcaball.cc@gmail.com" }]
 readme = "README.md"
