@@ -24,6 +24,9 @@ class Config(EnvModel):
     bot_token = StringField("TELEGRAM_BOT_TOKEN", required=True)
     bot_uuid = StringField("BOT_UUID", default="default-bot-uuid")
     user_id = IntegerField("USER_ID", default=0)
+    # Project links shown by /start and /help. Set either to empty to hide its button.
+    project_github_url = StringField("PROJECT_GITHUB_URL", default="https://github.com/cccaballero/manolo_bot")
+    project_docs_url = StringField("PROJECT_DOCS_URL", default="https://manolo-bot.readthedocs.io/")
     context_max_tokens = IntegerField("CONTEXT_MAX_TOKENS", default=4096)
     enable_context_summarization = BooleanField("ENABLE_CONTEXT_SUMMARIZATION", default=True)
     summary_max_tokens = IntegerField("SUMMARY_MAX_TOKENS", default=512)

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import BotCommand, Message
 from dotenv import find_dotenv, load_dotenv
 from langchain_core.messages import AIMessage, SystemMessage
 
@@ -25,6 +25,11 @@ from manolo_bot.storage.deep_agent_backends.skills_filesystem_backend import (
 )
 from manolo_bot.storage.documents.file_storage import FileDocumentsStorage
 from manolo_bot.storage.messages.memory_storage import MemoryMessagesStorage
+from manolo_bot.telegram.onboarding import (
+    build_help_text,
+    build_project_keyboard,
+    build_start_text,
+)
 from manolo_bot.telegram.utils import (
     get_message_from,
     get_message_text,
@@ -485,6 +490,34 @@ bot = Bot(token=config.bot_token)
 dp = Dispatcher()
 
 
+@dp.message(Command("start"))
+async def start_command(message: Message):
+    """Send the welcome message and project links without invoking the LLM."""
+    await message.answer(
+        build_start_text(config.bot_name, config.preferred_language),
+        parse_mode="HTML",
+        reply_markup=build_project_keyboard(
+            config.bot_username,
+            config.project_github_url,
+            config.project_docs_url,
+        ),
+    )
+
+
+@dp.message(Command("help"))
+async def help_command(message: Message):
+    """Send the command reference and project links without invoking the LLM."""
+    await message.answer(
+        build_help_text(config.bot_name, config.preferred_language),
+        parse_mode="HTML",
+        reply_markup=build_project_keyboard(
+            config.bot_username,
+            config.project_github_url,
+            config.project_docs_url,
+        ),
+    )
+
+
 @dp.message(Command("flushcontext"))
 async def flush_context_command(message: Message):
     """
@@ -873,10 +906,26 @@ async def process_message_queue():
             continue
 
 
+async def _set_bot_commands() -> None:
+    """Register the command menu shown by Telegram clients."""
+    commands = [
+        BotCommand(command="start", description="Welcome and project links"),
+        BotCommand(command="help", description="Command reference"),
+        BotCommand(command="flushcontext", description="Clear the conversation context"),
+        BotCommand(command="flushmemory", description="Reset long-term memory"),
+        BotCommand(command="flushschedules", description="Remove scheduled actions"),
+    ]
+    try:
+        await bot.set_my_commands(commands)
+    except Exception as e:
+        logging.warning(f"Failed to register bot commands: {e}")
+
+
 async def main():
     """Main async function to run the bot."""
     global _scheduler_service
     _scheduler_service = await init_scheduler()
+    await _set_bot_commands()
 
     # Start the message queue processor
     processor_task = asyncio.create_task(process_message_queue())

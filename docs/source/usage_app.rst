@@ -107,6 +107,8 @@ To get these values, talk to `@BotFather` on Telegram.
 * `TELEGRAM_BOT_USERNAME`: The @username of your bot.
 * `BOT_UUID`: A unique identifier for this bot instance (default: `default-bot-uuid`). Used to isolate conversation history in storage.
 * `USER_ID`: Your Telegram User ID (default: `0`). Used for internal tracking and metadata.
+* `PROJECT_GITHUB_URL`: GitHub repository shown by `/start` and `/help` (default: `https://github.com/cccaballero/manolo_bot`). Set it to an empty value to hide the GitHub button.
+* `PROJECT_DOCS_URL`: Documentation URL shown by `/start` and `/help` (default: `https://manolo-bot.readthedocs.io/`). Set it to an empty value to hide the documentation button.
 
 Bot Persona and Instructions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -312,6 +314,8 @@ Fine-tune the bot's performance and logging.
 Available Commands
 ------------------
 
+* `/start`: Shows the welcome message and project links. Runs without calling the LLM.
+* `/help`: Shows the command reference and project links. Runs without calling the LLM.
 * `/flushcontext`: Use this in a chat to clear the conversation context (history, documents and deep-agent workspace) for that specific conversation. Durable deep-agent memory (`AGENTS.md`) is preserved. In groups, this is restricted to administrators.
 * `/flushmemory`: Resets this chat's durable deep-agent memory (`AGENTS.md`) to its initial seeded state (`deep_agent` mode only). Conversation history, documents and the agent workspace are unaffected. In groups, this is restricted to administrators.
 * `/flushschedules`: Removes every scheduled action for the current chat (active and failed). In groups, this is restricted to administrators. Conversation history and `/flushcontext` are unaffected.

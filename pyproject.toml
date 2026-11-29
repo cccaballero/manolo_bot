@@ -1,9 +1,37 @@
 [project]
 name = "manolo-bot"
 version = "0.6.0"
-description = "AI-powered Telegram Chat Bot and Library using LLMs"
+description = "Self-hosted AI agent and Python library for Telegram with tools, memory, and MCP"
 authors = [{ name = "Carlos Cesar Caballero Díaz", email = "ccesarcaball.cc@gmail.com" }]
 readme = "README.md"
+keywords = [
+    "telegram",
+    "telegram-bot",
+    "telegram-ai-bot",
+    "ai",
+    "ai-agent",
+    "llm",
+    "chatbot",
+    "self-hosted",
+    "langchain",
+    "langgraph",
+    "mcp",
+    "rag",
+    "openai",
+    "gemini",
+    "ollama",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp>=3.11.11",
@@ -38,6 +66,13 @@ dependencies = [
 
 [project.scripts]
 manolo-bot = "manolo_bot.main:main_entry"
+
+[project.urls]
+Homepage = "https://github.com/cccaballero/manolo_bot"
+Documentation = "https://manolo-bot.readthedocs.io/"
+Repository = "https://github.com/cccaballero/manolo_bot"
+Issues = "https://github.com/cccaballero/manolo_bot/issues"
+Changelog = "https://github.com/cccaballero/manolo_bot/releases"
 
 [build-system]
 requires = ["setuptools>=61.0"]
