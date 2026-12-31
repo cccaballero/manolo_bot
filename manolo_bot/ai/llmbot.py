@@ -28,6 +28,9 @@ from langchain_openai import ChatOpenAI
 from manolo_bot.ai.config import BotConfig, LLMConfig
 from manolo_bot.ai.document_loaders import DocumentLoader, UnsupportedFileError, clean_text
 from manolo_bot.ai.streaming import (
+    GENERATE_IMAGE_MARKER,
+    NO_ANSWER_MARKER,
+    WEBCONTENT_MARKERS,
     Done,
     ImageResult,
     NoAnswer,
@@ -53,6 +56,9 @@ class FileTooLargeError(ValueError):
     """Exception raised when a file exceeds the allowed size."""
 
     pass
+
+
+_NO_ANSWER_PLACEHOLDERS = ("😐", "😶", "😳", "😕", "😑")
 
 
 class LLMBuilder:
@@ -764,28 +770,28 @@ class LLMBot:
                 return
             marker = matched_marker
 
-        if marker == "GENERATE_IMAGE":
+        if marker == GENERATE_IMAGE_MARKER:
             stripped = response_content.lstrip()
-            prompt = stripped[len("GENERATE_IMAGE") :].lstrip()
+            prompt = stripped[len(GENERATE_IMAGE_MARKER) :].lstrip()
             image = await self.generate_image(prompt)
             final_response = {"type": "image", "data": image} if image else None
             self.messages_storage.add_message(AIMessage(content=response_content))
             yield ImageResult(data=image)
             yield Done(message=final_message, response=final_response)
-        elif marker in ("WEBCONTENT_RESUME", "WEBCONTENT_OPINION"):
+        elif marker in WEBCONTENT_MARKERS:
             resolved = await self.answer_webcontent(message_text, response_content)
             resolved = resolved if resolved else "😐"
             self.messages_storage.add_message(AIMessage(content=resolved))
             if resolved:
                 yield TextDelta(resolved)
             yield Done(message=final_message, response={"type": "text", "data": resolved})
-        elif marker == "NO_ANSWER":
+        elif marker == NO_ANSWER_MARKER:
             self.messages_storage.add_message(AIMessage(content=response_content))
             if silent_on_no_answer:
                 yield NoAnswer(silent=True)
                 yield Done(message=final_message, response=None)
             else:
-                placeholder = secrets.choice(["😐", "😶", "😳", "😕", "😑"])
+                placeholder = secrets.choice(_NO_ANSWER_PLACEHOLDERS)
                 yield NoAnswer(silent=False)
                 yield Done(message=final_message, response={"type": "text", "data": placeholder})
         else:  # pragma: no cover - classify/probe only return known markers
@@ -829,7 +835,7 @@ class LLMBot:
             if isinstance(e, aiohttp.ClientError):
                 logging.error(f"Failed to get image: {image}")
             logging.exception(e)
-            response = BaseMessage(content="NO_ANSWER", type="text")
+            response = BaseMessage(content=NO_ANSWER_MARKER, type="text")
 
         logging.debug(f"Image message response: {response}")
         return response
@@ -878,7 +884,7 @@ class LLMBot:
             if isinstance(e, aiohttp.ClientError):
                 logging.error(f"Failed to get audio: {audio}")
             logging.exception(e)
-            response = BaseMessage(content="NO_ANSWER", type="text")
+            response = BaseMessage(content=NO_ANSWER_MARKER, type="text")
 
         logging.debug(f"Voice message response: {response}")
         return response
@@ -986,7 +992,7 @@ class LLMBot:
         except Exception as e:
             logging.error(f"Error processing document {filename}: {e}")
             logging.exception(e)
-            response = BaseMessage(content="NO_ANSWER", type="text")
+            response = BaseMessage(content=NO_ANSWER_MARKER, type="text")
 
         return response
 
@@ -1015,9 +1021,9 @@ class LLMBot:
         final_response = None
         kind, marker = classify_response_content(response_content)
         if kind == "image":
-            logging.debug(f"GENERATE_IMAGE response, generating image for chat {chat_id}")
+            logging.debug(f"{GENERATE_IMAGE_MARKER} response, generating image for chat {chat_id}")
             stripped = response_content.lstrip()
-            image = await self.generate_image(stripped[len("GENERATE_IMAGE") :].lstrip())
+            image = await self.generate_image(stripped[len(GENERATE_IMAGE_MARKER) :].lstrip())
             if image:
                 final_response = {
                     "type": "image",
@@ -1036,13 +1042,13 @@ class LLMBot:
                 # the assistant's closing message so the scheduled trigger is not
                 # left as a dangling user turn that the next message would merge
                 # with; the non-silent path persists the same content below.
-                logging.debug(f"NO_ANSWER response for chat {chat_id}; scheduled delivery suppressed")
+                logging.debug(f"{NO_ANSWER_MARKER} response for chat {chat_id}; scheduled delivery suppressed")
                 self.messages_storage.add_message(AIMessage(content=response_content))
                 return None
-            logging.debug(f"NO_ANSWER response for chat {chat_id}")
+            logging.debug(f"{NO_ANSWER_MARKER} response for chat {chat_id}")
             final_response = {
                 "type": "text",
-                "data": secrets.choice(["😐", "😶", "😳", "😕", "😑"]),
+                "data": secrets.choice(_NO_ANSWER_PLACEHOLDERS),
             }
         else:
             logging.debug(f"Response for chat {chat_id}")

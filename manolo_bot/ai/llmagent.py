@@ -14,7 +14,7 @@ from langchain_core.tools import BaseTool
 from manolo_bot.ai.config import BotConfig
 from manolo_bot.ai.document_loaders import DocumentLoader, UnsupportedFileError
 from manolo_bot.ai.llmbot import FileTooLargeError, LLMBot
-from manolo_bot.ai.streaming import StreamEvent, TextDelta, _RawDone, extract_text
+from manolo_bot.ai.streaming import NO_ANSWER_MARKER, StreamEvent, TextDelta, _RawDone, extract_text
 from manolo_bot.scheduler.base import SCHEDULED_TRIGGER_PREFIX, strip_trigger_marker
 from manolo_bot.storage.documents.base import BaseDocumentStorage
 from manolo_bot.storage.messages.base import BaseMessagesStorage
@@ -504,7 +504,7 @@ class LLMAgent(LLMBot):
             if isinstance(e, aiohttp.ClientError):
                 logging.error(f"Failed to get image: {image}")
             logging.exception(e)
-            response = BaseMessage(content="NO_ANSWER", type="text")
+            response = BaseMessage(content=NO_ANSWER_MARKER, type="text")
 
         logging.debug(f"Image message response: {response}")
         return response
@@ -557,7 +557,7 @@ class LLMAgent(LLMBot):
             if isinstance(e, aiohttp.ClientError):
                 logging.error(f"Failed to get audio: {audio}")
             logging.exception(e)
-            response = BaseMessage(content="NO_ANSWER", type="text")
+            response = BaseMessage(content=NO_ANSWER_MARKER, type="text")
 
         logging.debug(f"Voice message response: {response}")
         return response
@@ -622,7 +622,7 @@ class LLMAgent(LLMBot):
             if isinstance(e, aiohttp.ClientError):
                 logging.error(f"Failed to get document: {document_url}")
             logging.exception(e)
-            response = BaseMessage(content="NO_ANSWER", type="text")
+            response = BaseMessage(content=NO_ANSWER_MARKER, type="text")
 
         logging.debug(f"Document message response: {response}")
         return response

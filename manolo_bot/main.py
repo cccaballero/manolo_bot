@@ -15,6 +15,12 @@ from manolo_bot.ai.history_policy import BaseHistoryPolicy, FinalOnlyPolicy, Ful
 from manolo_bot.ai.llmagent import LLMAgent
 from manolo_bot.ai.llmbot import LLMBot, LLMBuilder
 from manolo_bot.ai.llmdeepagent import LLMDeepAgent
+from manolo_bot.ai.streaming import (
+    GENERATE_IMAGE_MARKER,
+    NO_ANSWER_MARKER,
+    WEBCONTENT_OPINION_MARKER,
+    WEBCONTENT_RESUME_MARKER,
+)
 from manolo_bot.config import Config
 from manolo_bot.logging_config import configure_logging
 from manolo_bot.storage.deep_agent_backends.filesystem_backend import FilesystemDeepAgentBackend
@@ -77,21 +83,21 @@ if (
 
 newline = "\n"
 
-generate_image_instructions = """
-If a user asks to you to draw or generate an image, you will answer "GENERATE_IMAGE" and the user order as a stable diffusion prompt, like "GENERATE_IMAGE a photograph of a young woman looking at sea". "GENERATE_IMAGE" must be always the initial word. You will translate the user order to english because stable diffusion can only generate images in english."""  # noqa: E501
+generate_image_instructions = f"""
+If a user asks to you to draw or generate an image, you will answer "{GENERATE_IMAGE_MARKER}" and the user order as a stable diffusion prompt, like "{GENERATE_IMAGE_MARKER} a photograph of a young woman looking at sea". "{GENERATE_IMAGE_MARKER}" must be always the initial word. You will translate the user order to english because stable diffusion can only generate images in english."""  # noqa: E501
 
-no_answer_instructions = """
-If you don't understand a message write "NO_ANSWER".
-If you don't understand a question write "NO_ANSWER".
-If you don't have enough context write "NO_ANSWER".
-If you don't understand the language write "NO_ANSWER".
-If you are not mentioned in a message with your name or your identifier write "NO_ANSWER".
-When you answer "NO_ANSWER" don't add anything else, just "NO_ANSWER".
+no_answer_instructions = f"""
+If you don't understand a message write "{NO_ANSWER_MARKER}".
+If you don't understand a question write "{NO_ANSWER_MARKER}".
+If you don't have enough context write "{NO_ANSWER_MARKER}".
+If you don't understand the language write "{NO_ANSWER_MARKER}".
+If you are not mentioned in a message with your name or your identifier write "{NO_ANSWER_MARKER}".
+When you answer "{NO_ANSWER_MARKER}" don't add anything else, just "{NO_ANSWER_MARKER}".
 """
 
-pseudotools_instructions = """
-If a user asks to you, and only you to resume the content of a webpage or online article, you will answer "WEBCONTENT_RESUME" and the webpage url, like: "WEBCONTENT_RESUME https://pepe.com"
-If a user asks to you, and only you to read, analyze or your opinion about the content of a webpage or online article, you will answer "WEBCONTENT_OPINION" and the webpage url, like: "WEBCONTENT_OPINION https://pepe.com"
+pseudotools_instructions = f"""
+If a user asks to you, and only you to resume the content of a webpage or online article, you will answer "{WEBCONTENT_RESUME_MARKER}" and the webpage url, like: "{WEBCONTENT_RESUME_MARKER} https://pepe.com"
+If a user asks to you, and only you to read, analyze or your opinion about the content of a webpage or online article, you will answer "{WEBCONTENT_OPINION_MARKER}" and the webpage url, like: "{WEBCONTENT_OPINION_MARKER} https://pepe.com"
 """  # noqa: E501
 tools_instructions = """
 Please remember to utilize the provided tools, for example, to access the content of a webpage or an online article. 

@@ -11,12 +11,13 @@ from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 
-_GENERATE_IMAGE = "GENERATE_IMAGE"
-_WEBCONTENT_RESUME = "WEBCONTENT_RESUME"
-_WEBCONTENT_OPINION = "WEBCONTENT_OPINION"
-_NO_ANSWER = "NO_ANSWER"
+GENERATE_IMAGE_MARKER = "GENERATE_IMAGE"
+WEBCONTENT_RESUME_MARKER = "WEBCONTENT_RESUME"
+WEBCONTENT_OPINION_MARKER = "WEBCONTENT_OPINION"
+NO_ANSWER_MARKER = "NO_ANSWER"
 
-_MARKERS = (_GENERATE_IMAGE, _WEBCONTENT_RESUME, _WEBCONTENT_OPINION, _NO_ANSWER)
+WEBCONTENT_MARKERS = (WEBCONTENT_RESUME_MARKER, WEBCONTENT_OPINION_MARKER)
+RESPONSE_MARKERS = (GENERATE_IMAGE_MARKER, *WEBCONTENT_MARKERS, NO_ANSWER_MARKER)
 
 _TEXT_BLOCK_TYPES = frozenset({"text", "text_delta", "output_text"})
 
@@ -169,7 +170,7 @@ def probe_response_marker(text: str, *, final: bool = False) -> tuple[str, str |
     probe = text.lstrip()
     if not probe:
         return ("no_match" if final else "hold"), None
-    for marker in _MARKERS:
+    for marker in RESPONSE_MARKERS:
         if probe.startswith(marker):
             remainder = probe[len(marker) :]
             if not remainder:
@@ -190,10 +191,10 @@ def classify_response_content(content: str) -> tuple[str, str | None]:
     """
     state, marker = probe_response_marker(content, final=True)
     if state == "match" and marker is not None:
-        if marker == _GENERATE_IMAGE:
+        if marker == GENERATE_IMAGE_MARKER:
             return "image", marker
-        if marker in (_WEBCONTENT_RESUME, _WEBCONTENT_OPINION):
+        if marker in WEBCONTENT_MARKERS:
             return "webcontent", marker
-        if marker == _NO_ANSWER:
+        if marker == NO_ANSWER_MARKER:
             return "no_answer", marker
     return "text", None
