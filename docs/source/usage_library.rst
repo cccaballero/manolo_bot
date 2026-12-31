@@ -175,6 +175,51 @@ Implementation Example
 if __name__ == "__main__":
         asyncio.run(main())
 
+Streaming responses
+~~~~~~~~~~~~~~~~~~~
+
+``LLMBot``, ``LLMAgent`` and ``LLMDeepAgent`` expose ``answer_message_stream()``, an async
+generator yielding typed events from :mod:`manolo_bot.ai.streaming`:
+
+* ``TextDelta`` — visible answer text as it is generated.
+* ``ImageResult`` — post-processed ``GENERATE_IMAGE`` branch result.
+* ``NoAnswer`` — post-processed ``NO_ANSWER`` marker.
+* ``Done`` — final event carrying the aggregated ``BaseMessage`` and the post-processed
+  response dictionary (or ``None`` when post-processing is disabled).
+
+With ``postprocess=True`` (the default) the streaming path applies the same post-processing
+as ``postprocess_response()``: leading markers are detected while holding a bounded prefix,
+so markers split across chunks are handled while normal answers start streaming immediately.
+Special marker branches are buffered and surfaced through the matching event, and the final
+assistant message is persisted at stream completion. Pass ``postprocess=False`` to stream raw
+model output (markers are not intercepted and final-message persistence is left to the caller,
+matching ``answer_message()``). In agent modes, visible text from intermediate model turns
+(such as commentary before a tool call) is also emitted; ``Done.message`` carries the final
+turn message after the configured history policy stages the trace.
+
+``LLMAgent`` and ``LLMDeepAgent`` additionally expose ``answer_scheduled_action_stream()``
+for scheduled turns; an echoed ``[SCHEDULED ACTION TRIGGERED]`` marker (and optional action
+id) is stripped from streamed deltas and the final message before post-processing/persistence.
+
+.. code-block:: python
+
+   from manolo_bot.ai.streaming import Done, ImageResult, NoAnswer, TextDelta
+
+   async for event in agent.answer_message_stream(chat_id=chat_id, message="Tell me a story"):
+       if isinstance(event, TextDelta):
+           print(event.text, end="", flush=True)
+       elif isinstance(event, ImageResult):
+           print(f"\n[image: {len(event.data or '')} bytes]")
+       elif isinstance(event, NoAnswer):
+           print("[no answer]")
+       elif isinstance(event, Done):
+           print(f"\nfinal: {event.response}")
+
+   await storage.commit()
+
+Streaming currently covers text ``answer_message`` turns; multimodal helpers and Telegram
+delivery remain non-streaming.
+
 Advanced Component: LLMDeepAgent (Deep Agents Harness)
 -------------------------------------------------------
 

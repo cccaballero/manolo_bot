@@ -3,6 +3,8 @@ import copy
 import logging
 import re
 import secrets
+from collections.abc import AsyncIterator
+from contextlib import aclosing
 from types import TracebackType
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
@@ -25,6 +27,19 @@ from langchain_openai import ChatOpenAI
 
 from manolo_bot.ai.config import BotConfig, LLMConfig
 from manolo_bot.ai.document_loaders import DocumentLoader, UnsupportedFileError, clean_text
+from manolo_bot.ai.streaming import (
+    Done,
+    ImageResult,
+    NoAnswer,
+    StreamEvent,
+    TextDelta,
+    _RawDone,
+    chunk_to_message,
+    classify_response_content,
+    extract_text,
+    flatten_response_content,
+    probe_response_marker,
+)
 from manolo_bot.ai.tools import get_tool, get_tools
 from manolo_bot.storage.documents.utils import generate_document_key
 from manolo_bot.storage.messages.base import BaseMessagesStorage, expand_tool_block, find_safe_drop_index
@@ -591,6 +606,192 @@ class LLMBot:
             ai_msg = await self.llm.ainvoke(self.system_instructions + self.messages_storage.messages, config=config)
         return ai_msg
 
+    async def answer_message_stream(
+        self,
+        chat_id: str | int,
+        message: str,
+        *,
+        postprocess: bool = True,
+        silent_on_no_answer: bool = False,
+    ) -> AsyncIterator[StreamEvent]:
+        """Stream the model output for a text message.
+
+        Yields :class:`TextDelta` events as visible text is produced and ends
+        with a :class:`Done` event carrying the aggregated final message and
+        the post-processed response (if enabled).
+
+        With ``postprocess=True`` (default), streaming mirrors
+        :meth:`postprocess_response`: leading marker prefixes
+        (``GENERATE_IMAGE``, ``WEBCONTENT_*``, ``NO_ANSWER``) are detected after
+        holding a bounded prefix, special branches are buffered and surfaced as
+        :class:`ImageResult` / :class:`NoAnswer` events (or a resolved
+        :class:`TextDelta` for web content), and the final assistant message is
+        persisted at completion. With ``postprocess=False`` raw model text is
+        streamed (markers are not intercepted) and the final message is not
+        persisted here (caller owns it, matching :meth:`answer_message`).
+        """
+        self.messages_storage.add_message(HumanMessage(content=message))
+        await self.truncate_chat_context()
+        raw_stream = self._stream_answer_body(chat_id)
+        if postprocess:
+            stream = self._stream_with_postprocess(
+                raw_stream,
+                message_text=message,
+                chat_id=chat_id,
+                silent_on_no_answer=silent_on_no_answer,
+            )
+        else:
+            stream = self._stream_raw_public(raw_stream)
+        async with aclosing(stream):
+            async for event in stream:
+                yield event
+
+    async def _stream_chat_model(
+        self, messages: list[BaseMessage], config: RunnableConfig
+    ) -> AsyncIterator[StreamEvent | _RawDone]:
+        """Stream one chat-model invocation, aggregating chunks into a message."""
+        accumulated: BaseMessage | None = None
+        async for chunk in self.llm.astream(messages, config=config):
+            text = extract_text(getattr(chunk, "content", ""))
+            if text:
+                yield TextDelta(text)
+            accumulated = chunk if accumulated is None else accumulated + chunk
+        yield _RawDone(message=chunk_to_message(accumulated))
+
+    async def _stream_answer_body(self, chat_id: str | int) -> AsyncIterator[StreamEvent | _RawDone]:
+        """Raw streaming body for ``AI_MODE=llm`` (one optional tool round)."""
+        config = self._get_langchain_config(chat_id)
+        sent = self.system_instructions + self.messages_storage.messages
+        final_message: BaseMessage | None = None
+        async for event in self._stream_chat_model(sent, config):
+            if isinstance(event, _RawDone):
+                final_message = event.message
+            else:
+                yield event
+        if final_message is None:
+            final_message = AIMessage(content="")
+        if final_message.tool_calls:
+            self.messages_storage.add_message(final_message)
+            for tool_call in final_message.tool_calls:
+                selected_tool = get_tool(tool_call["name"], self.bot_config, self.documents_storage)
+                tool_msg = await selected_tool.ainvoke(tool_call, config=config)
+                self.messages_storage.add_message(tool_msg)
+            sent = self.system_instructions + self.messages_storage.messages
+            final_message = None
+            async for event in self._stream_chat_model(sent, config):
+                if isinstance(event, _RawDone):
+                    final_message = event.message
+                else:
+                    yield event
+            if final_message is None:
+                final_message = AIMessage(content="")
+        yield _RawDone(message=final_message)
+
+    @staticmethod
+    async def _stream_raw_public(
+        raw_stream: AsyncIterator[StreamEvent | _RawDone],
+    ) -> AsyncIterator[StreamEvent]:
+        """Expose a raw streaming body without post-processing."""
+        async with aclosing(raw_stream):
+            async for event in raw_stream:
+                if isinstance(event, _RawDone):
+                    yield Done(message=event.message, response=None)
+                else:
+                    yield event
+
+    async def _stream_with_postprocess(
+        self,
+        raw_stream: AsyncIterator[StreamEvent | _RawDone],
+        *,
+        message_text: str,
+        chat_id: str | int,
+        silent_on_no_answer: bool = False,
+    ) -> AsyncIterator[StreamEvent]:
+        """Apply streaming-aware post-processing to a raw event stream.
+
+        The leading text is held only while it could still be a marker prefix;
+        once it diverges the gate flushes the buffer and forwards every later
+        delta untouched. Marker branches buffer the rest of the answer and run
+        the same finalization as :meth:`postprocess_response`.
+        """
+        state = "hold"
+        marker: str | None = None
+        buffer = ""
+        final_message: BaseMessage | None = None
+        async with aclosing(raw_stream):
+            async for event in raw_stream:
+                if isinstance(event, _RawDone):
+                    final_message = event.message
+                    continue
+                if not isinstance(event, TextDelta):
+                    yield event
+                    continue
+                if state == "pass":
+                    yield event
+                    continue
+                buffer += event.text
+                if state == "special":
+                    continue
+                verdict, matched = probe_response_marker(buffer)
+                if verdict == "hold":
+                    continue
+                if verdict == "match":
+                    state = "special"
+                    marker = matched
+                    continue
+                state = "pass"
+                yield TextDelta(buffer)
+                buffer = ""
+
+        if final_message is None:
+            return
+
+        response_content = flatten_response_content(final_message.content)
+
+        if state == "pass":
+            self.messages_storage.add_message(AIMessage(content=response_content))
+            yield Done(message=final_message, response={"type": "text", "data": response_content})
+            return
+
+        if marker is None:
+            kind, matched_marker = classify_response_content(response_content)
+            if kind == "text":
+                visible = buffer or response_content
+                if visible:
+                    yield TextDelta(visible)
+                self.messages_storage.add_message(AIMessage(content=response_content))
+                yield Done(message=final_message, response={"type": "text", "data": response_content})
+                return
+            marker = matched_marker
+
+        if marker == "GENERATE_IMAGE":
+            stripped = response_content.lstrip()
+            prompt = stripped[len("GENERATE_IMAGE") :].lstrip()
+            image = await self.generate_image(prompt)
+            final_response = {"type": "image", "data": image} if image else None
+            self.messages_storage.add_message(AIMessage(content=response_content))
+            yield ImageResult(data=image)
+            yield Done(message=final_message, response=final_response)
+        elif marker in ("WEBCONTENT_RESUME", "WEBCONTENT_OPINION"):
+            resolved = await self.answer_webcontent(message_text, response_content)
+            resolved = resolved if resolved else "😐"
+            self.messages_storage.add_message(AIMessage(content=resolved))
+            if resolved:
+                yield TextDelta(resolved)
+            yield Done(message=final_message, response={"type": "text", "data": resolved})
+        elif marker == "NO_ANSWER":
+            self.messages_storage.add_message(AIMessage(content=response_content))
+            if silent_on_no_answer:
+                yield NoAnswer(silent=True)
+                yield Done(message=final_message, response=None)
+            else:
+                placeholder = secrets.choice(["😐", "😶", "😳", "😕", "😑"])
+                yield NoAnswer(silent=False)
+                yield Done(message=final_message, response={"type": "text", "data": placeholder})
+        else:  # pragma: no cover - classify/probe only return known markers
+            self.messages_storage.add_message(AIMessage(content=response_content))
+            yield Done(message=final_message, response={"type": "text", "data": response_content})
+
     async def answer_image_message(self, chat_id: str | int, text: str, image: str) -> BaseMessage:
         """
         Answer an image message.
@@ -808,58 +1009,44 @@ class LLMBot:
         :return: Final response data
         """
 
-        # response.content is sometimes a list instead of a string, TODO: find why this happens and fix it
-        if isinstance(response.content, list):
-            response_content = ""
-            for i, content_item in enumerate(response.content):
-                if isinstance(content_item, str):
-                    response_content += content_item
-                else:
-                    response_content += content_item.get("text", "")
-                if i + 1 != len(response.content):
-                    response_content += "\n\n"
-        else:
-            response_content = response.content
+        # response.content is sometimes a list instead of a string (multimodal/text blocks).
+        response_content = flatten_response_content(response.content)
 
         final_response = None
-        if response_content.startswith("GENERATE_IMAGE"):
+        kind, marker = classify_response_content(response_content)
+        if kind == "image":
             logging.debug(f"GENERATE_IMAGE response, generating image for chat {chat_id}")
-            image = await self.generate_image(response_content[len("GENERATE_IMAGE ") :])
+            stripped = response_content.lstrip()
+            image = await self.generate_image(stripped[len("GENERATE_IMAGE") :].lstrip())
             if image:
                 final_response = {
                     "type": "image",
                     "data": image,
                 }
-        elif "WEBCONTENT_RESUME" in response_content:
-            logging.debug(f"WEBCONTENT_RESUME response, generating web content abstract for chat {chat_id}")
+        elif kind == "webcontent":
+            logging.debug(f"{marker} response, generating web content answer for chat {chat_id}")
             response_content = await self.answer_webcontent(message_text, response_content)
             # TODO: find a way to graciously handle failed web content requests
             response_content = response_content if response_content else "😐"
             final_response = {"type": "text", "data": response_content}
-        elif "WEBCONTENT_OPINION" in response_content:
-            logging.debug(f"WEBCONTENT_OPINION response, generating web content opinion for chat {chat_id}")
-            response_content = await self.answer_webcontent(message_text, response_content)
-            # TODO: find a way to graciously handle failed web content requests
-            response_content = response_content if response_content else "😐"
-            final_response = {"type": "text", "data": response_content}
-        elif "NO_ANSWER" not in response_content:
-            logging.debug(f"Response for chat {chat_id}")
-            final_response = {"type": "text", "data": response_content}
-        elif silent_on_no_answer:
-            # Scheduled turn whose condition was not met: stay silent instead
-            # of posting the usual placeholder emoji. Persist the NO_ANSWER as
-            # the assistant's closing message so the scheduled trigger is not
-            # left as a dangling user turn that the next message would merge
-            # with; the non-silent path persists the same content below.
-            logging.debug(f"NO_ANSWER response for chat {chat_id}; scheduled delivery suppressed")
-            self.messages_storage.add_message(AIMessage(content=response_content))
-            return None
-        else:
+        elif kind == "no_answer":
+            if silent_on_no_answer:
+                # Scheduled turn whose condition was not met: stay silent instead
+                # of posting the usual placeholder emoji. Persist the NO_ANSWER as
+                # the assistant's closing message so the scheduled trigger is not
+                # left as a dangling user turn that the next message would merge
+                # with; the non-silent path persists the same content below.
+                logging.debug(f"NO_ANSWER response for chat {chat_id}; scheduled delivery suppressed")
+                self.messages_storage.add_message(AIMessage(content=response_content))
+                return None
             logging.debug(f"NO_ANSWER response for chat {chat_id}")
             final_response = {
                 "type": "text",
                 "data": secrets.choice(["😐", "😶", "😳", "😕", "😑"]),
             }
+        else:
+            logging.debug(f"Response for chat {chat_id}")
+            final_response = {"type": "text", "data": response_content}
 
         self.messages_storage.add_message(AIMessage(content=response_content))
 

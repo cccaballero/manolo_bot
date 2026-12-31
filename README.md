@@ -147,7 +147,7 @@ async def main():
 asyncio.run(main())
 ```
 
-See the [library guide](https://manolo-bot.readthedocs.io/en/latest/usage_library.html) for `LLMDeepAgent`, RAG, the scheduler, custom tools, MCP, and dynamic instructions. The [API reference](https://manolo-bot.readthedocs.io/en/latest/api.html) covers the lower-level classes.
+See the [library guide](https://manolo-bot.readthedocs.io/en/latest/usage_library.html) for `LLMDeepAgent`, RAG, the scheduler, custom tools, MCP, dynamic instructions, and streaming responses (`agent.answer_message_stream(...)` yields `TextDelta`, `ImageResult`, `NoAnswer`, and `Done` events). The [API reference](https://manolo-bot.readthedocs.io/en/latest/api.html) covers the lower-level classes.
 
 ## Development
 

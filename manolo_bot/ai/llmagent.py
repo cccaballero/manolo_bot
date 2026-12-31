@@ -1,6 +1,7 @@
 import base64
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import aclosing
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -13,6 +14,7 @@ from langchain_core.tools import BaseTool
 from manolo_bot.ai.config import BotConfig
 from manolo_bot.ai.document_loaders import DocumentLoader, UnsupportedFileError
 from manolo_bot.ai.llmbot import FileTooLargeError, LLMBot
+from manolo_bot.ai.streaming import StreamEvent, TextDelta, _RawDone, extract_text
 from manolo_bot.scheduler.base import SCHEDULED_TRIGGER_PREFIX, strip_trigger_marker
 from manolo_bot.storage.documents.base import BaseDocumentStorage
 from manolo_bot.storage.messages.base import BaseMessagesStorage
@@ -271,6 +273,175 @@ class LLMAgent(LLMBot):
         )
         full = result["messages"]
         return self._stage_agent_trace(full, sent_len)
+
+    async def _stream_answer_body(self, chat_id: str | int) -> AsyncIterator[StreamEvent | _RawDone]:
+        """Stream the LangGraph agent turn and stage its final trace.
+
+        Token deltas come from ``stream_mode="messages"``; the authoritative
+        final message list comes from the last ``"values"`` event so the
+        configured history policy stages the same trace as ``answer_message``.
+        """
+        config = self._get_langchain_config(chat_id)
+        sent = self._base_messages() + self.messages_storage.messages
+        sent_len = len(sent)
+        final_state: dict | None = None
+        async for item in self.agent.astream(
+            {"messages": sent},
+            config=config,
+            stream_mode=["messages", "values"],
+        ):
+            if not (isinstance(item, tuple) and len(item) == 2):
+                continue
+            mode, data = item
+            if mode == "messages":
+                chunk, _metadata = data
+                if isinstance(chunk, AIMessage):
+                    text = extract_text(getattr(chunk, "content", ""))
+                    if text:
+                        yield TextDelta(text)
+            elif mode == "values":
+                final_state = data
+
+        if not isinstance(final_state, dict) or "messages" not in final_state:
+            raise RuntimeError("Agent stream ended without a final values state")
+        response = self._stage_agent_trace(final_state["messages"], sent_len)
+        yield _RawDone(message=response)
+
+    async def answer_scheduled_action_stream(
+        self,
+        chat_id: str | int,
+        prompt: str,
+        action_id: str | None = None,
+        *,
+        postprocess: bool = True,
+        silent_on_no_answer: bool = False,
+    ) -> AsyncIterator[StreamEvent]:
+        """Stream a fired scheduled action turn, stripping an echoed trigger marker.
+
+        Mirrors :meth:`answer_message_stream` for the scheduled trigger prompt.
+        The internal ``[SCHEDULED ACTION TRIGGERED]`` marker (and optional action
+        id) is stripped from both streamed deltas and the final message before
+        post-processing/persistence.
+        """
+        marker = SCHEDULED_TRIGGER_PREFIX
+        if action_id:
+            marker = f"{marker}id={action_id} "
+        self.messages_storage.add_message(HumanMessage(content=f"{marker}{prompt}"))
+        await self.truncate_chat_context()
+        stripped = self._strip_scheduled_trigger_stream(self._stream_answer_body(chat_id))
+        if postprocess:
+            stream = self._stream_with_postprocess(
+                stripped,
+                message_text=prompt,
+                chat_id=chat_id,
+                silent_on_no_answer=silent_on_no_answer,
+            )
+        else:
+            stream = self._stream_raw_public(stripped)
+        async with aclosing(stream):
+            async for event in stream:
+                yield event
+
+    async def _strip_scheduled_trigger_stream(
+        self, raw_stream: AsyncIterator[StreamEvent | _RawDone]
+    ) -> AsyncIterator[StreamEvent | _RawDone]:
+        """Streaming counterpart of :func:`strip_trigger_marker`.
+
+        Holds only the leading text that could still be an echoed
+        ``[SCHEDULED ACTION TRIGGERED]`` marker plus optional action id; once
+        it diverges, the buffer is flushed and later deltas pass through.
+        The final message is stripped with the existing helper for parity.
+        """
+        literal = SCHEDULED_TRIGGER_PREFIX.strip()
+        lower_literal = literal.lower()
+        hex_digits = "0123456789abcdefABCDEF"
+        state = "prefix"
+        buffer = ""
+        async with aclosing(raw_stream):
+            async for event in raw_stream:
+                if isinstance(event, _RawDone):
+                    if state == "prefix" and buffer:
+                        yield TextDelta(buffer)
+                    elif state == "after_marker":
+                        remainder = strip_trigger_marker(literal + buffer)
+                        if remainder:
+                            yield TextDelta(remainder)
+                    # "strip_ws" drops trailing whitespace consumed after an id.
+                    yield _RawDone(message=self._strip_scheduled_trigger_echo(event.message))
+                    continue
+                if not isinstance(event, TextDelta):
+                    yield event
+                    continue
+                if state == "pass":
+                    yield event
+                    continue
+                buffer += event.text
+                while True:
+                    if state == "prefix":
+                        probe = buffer.lstrip()
+                        if not probe:
+                            break
+                        lower_probe = probe.lower()
+                        if len(probe) < len(literal) and lower_literal.startswith(lower_probe):
+                            break
+                        if lower_probe.startswith(lower_literal):
+                            buffer = probe[len(literal) :]
+                            state = "after_marker"
+                            continue
+                        yield TextDelta(buffer)
+                        buffer = ""
+                        state = "pass"
+                        break
+                    if state == "after_marker":
+                        ls = buffer.lstrip()
+                        if not ls:
+                            break
+                        ls_lower = ls.lower()
+                        if ls_lower.startswith("id="):
+                            if len(ls) == 3:
+                                break
+                            if ls[3].isspace():
+                                yield TextDelta(ls)
+                                buffer = ""
+                                state = "pass"
+                                break
+                            ws_idx = next((i for i in range(3, len(ls)) if ls[i].isspace()), None)
+                            if ws_idx is None:
+                                break
+                            remainder = ls[ws_idx:].lstrip()
+                            buffer = ""
+                            if remainder:
+                                yield TextDelta(remainder)
+                                state = "pass"
+                            else:
+                                state = "strip_ws"
+                            break
+                        if ls_lower in ("i", "id"):
+                            break
+                        is_hex = all(c in hex_digits for c in ls)
+                        if is_hex and len(ls) < 32:
+                            break
+                        if len(ls) >= 32 and all(c in hex_digits for c in ls[:32]):
+                            remainder = ls[32:].lstrip()
+                            buffer = ""
+                            if remainder:
+                                yield TextDelta(remainder)
+                                state = "pass"
+                            else:
+                                state = "strip_ws"
+                            break
+                        yield TextDelta(ls)
+                        buffer = ""
+                        state = "pass"
+                        break
+                    if state == "strip_ws":
+                        stripped = buffer.lstrip()
+                        buffer = ""
+                        if not stripped:
+                            break
+                        yield TextDelta(stripped)
+                        state = "pass"
+                        break
 
     async def answer_scheduled_action(
         self, chat_id: str | int, prompt: str, action_id: str | None = None
