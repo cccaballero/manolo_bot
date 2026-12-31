@@ -26,6 +26,11 @@ AI Components
    :undoc-members:
    :show-inheritance:
 
+.. automodule:: manolo_bot.ai.streaming
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 .. automodule:: manolo_bot.ai.mcp_manager
    :members:
    :undoc-members:
